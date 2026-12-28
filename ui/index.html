@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'">
+<title>LeoLauncher</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header id="bar"><img src="icon128.png" alt=""><b>LeoLauncher</b><span id="ver"></span><button id="fresh" hidden></button></header>
+<div id="app">
+  <nav id="side">
+    <h2 id="vh">Версия игры</h2>
+    <div id="versions" role="radiogroup" aria-labelledby="vh"></div>
+    <div id="tabs">
+      <button data-tab="home" data-i="play">Игра</button>
+      <button data-tab="mods" data-i="box">Моды</button>
+      <button data-tab="news" data-i="news">Новости</button>
+      <button data-tab="set" data-i="gear">Настройки</button>
+    </div>
+  </nav>
+  <main>
+    <section id="home">
+      <canvas id="sky" aria-hidden="true"></canvas>
+      <img id="leo" src="leo.webp" alt="" draggable="false">
+      <div id="snow" aria-hidden="true"></div>
+      <div id="say">
+        <h1 id="big"></h1>
+        <p id="what"></p>
+        <div id="act">
+          <button id="go" class="btn"></button>
+          <div id="run" hidden><div id="track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-labelledby="step"><i id="fill"></i></div><div class="line"><span id="step"></span><button id="stop" class="flat">Отмена</button></div></div>
+        </div>
+        <p id="msg" role="status"></p>
+      </div>
+    </section>
+    <section id="mods" hidden>
+      <div class="top"><div><h1>Моды</h1><p id="modsfor"></p></div><div class="btns"><button id="add" class="small" data-i="plus">Добавить</button><button id="openmods" class="small" data-i="folder">Папка</button></div></div>
+      <ul id="modlist"></ul>
+    </section>
+    <section id="news" hidden><div class="top"><div><h1>Новости</h1><p>Что изменилось в LeoVisuals</p></div></div><div id="newslist"></div></section>
+    <section id="set" hidden>
+      <div class="top"><h1>Настройки</h1></div>
+      <div id="opts">
+        <div class="opt"><div><b id="ramt">Память для игры</b><p id="ramh"></p></div><div class="ram"><input id="ram" type="range" step="1" aria-labelledby="ramt"><output id="ramv"></output></div></div>
+        <label class="opt"><div><b>Обновлять мод перед запуском</b><p>Прошлая версия сохраняется, её можно вернуть</p></div><input type="checkbox" data-set="auto"></label>
+        <label class="opt"><div><b>Получать беты LeoVisuals</b><p>Новое раньше всех, но бывают ошибки</p></div><input type="checkbox" id="beta"></label>
+        <label class="opt"><div><b>Сворачивать после запуска</b><p>Окно спрячется, когда откроется лаунчер Minecraft</p></div><input type="checkbox" data-set="hide"></label>
+        <h2 id="forv"></h2>
+        <div class="opt"><div><b>Вернуть прошлую версию мода</b><p id="prevt"></p></div><button id="back" class="small" data-i="back">Вернуть</button></div>
+        <div class="opt"><div><b>Починить сборку</b><p>Проверит и заново скачает Fabric и LeoVisuals. Миры и твои моды останутся</p></div><button id="fix" class="small" data-i="wrench">Починить</button></div>
+        <div class="opt"><div><b>Папка сборки</b><p>Миры, скриншоты и настройки этой версии</p></div><button id="folder" class="small" data-i="folder">Открыть</button></div>
+        <h2>О лаунчере</h2>
+        <div class="opt"><div><b>Что-то сломалось?</b><p>Приложи журнал, когда будешь писать об ошибке</p></div><div class="btns"><button id="log" class="small" data-i="file">Журнал</button><button id="issue" class="small" data-i="ext">Написать</button></div></div>
+        <p class="legal">Вход в аккаунт и сама игра остаются в официальном лаунчере. LeoLauncher не связан с Mojang и Microsoft.</p>
+      </div>
+    </section>
+  </main>
+</div>
+<div id="toast" role="status" hidden></div>
+<script src="icons.js"></script><script src="scene.js"></script><script src="app.js"></script>
+</body>
+</html>
