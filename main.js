@@ -1,0 +1,81 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, net: web, shell, dialog, session } = require('electron');
+const path = require('path'), fs = require('fs');
+
+if (!app.requestSingleInstanceLock()) app.quit();
+app.setName('LeoLauncher');
+if (process.env.LEO_DATA) app.setPath('userData', process.env.LEO_DATA);
+
+let win, G, job = null;
+const LINKS = { minecraft: 'https://www.minecraft.net/ru-ru/download', site: 'https://yanvarrofficial.github.io/LeoVisuals/', github: 'https://github.com/Yanvarrofficial/LeoLauncher', issues: 'https://github.com/Yanvarrofficial/LeoLauncher/issues' };
+const log = s => { try { const f = path.join(app.getPath('userData'), 'launcher.log'); if (fs.existsSync(f) && fs.statSync(f).size > 1 << 20) fs.rmSync(f); fs.appendFileSync(f, new Date().toISOString() + ' ' + s + '\n'); } catch { /* журнал не важнее запуска */ } };
+const tell = (n, d) => { if (win && !win.isDestroyed()) win.webContents.send(n, d); };
+
+function core() {
+  const dir = app.getPath('userData'), minecraft = process.env.LEO_MINECRAFT || path.join(app.getPath('appData'), '.minecraft');
+  const net = require('./core/net')((u, o) => web.fetch(u, o), { agent: `Yanvarrofficial/LeoLauncher/${app.getVersion()}` });
+  const icon = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'ui', 'icon128.png')).toString('base64');
+  G = require('./core/game')({ net, dir, minecraft, icon, sys: require('./core/windows') });
+}
+
+/** Все ответы окну одного вида: { ok } или { error, code }. */
+function on(name, f) {
+  ipcMain.handle(name, async (e, ...a) => {
+    if (e.senderFrame !== win?.webContents.mainFrame) return { error: 'Нет доступа' };
+    try { return { ok: await f(...a) }; }
+    catch (x) { if (x.name === 'AbortError' || x.code === 'stop') return { error: 'Остановлено', code: 'stop' }; log(`${name}: ${x.stack || x}`); return { error: x.message || String(x), code: x.code }; }
+  });
+}
+async function work(f) {
+  if (job) throw new Error('Подожди, предыдущее ещё не закончилось');
+  job = new AbortController();
+  let last = 0;
+  const step = s => { const t = Date.now(); if (t - last > 60 || s.part === 1) { last = t; tell('step', s); win?.setProgressBar(s.part < 1 ? s.part : -1); } };
+  try { return await f(step, job.signal); } finally { job = null; win?.setProgressBar(-1); }
+}
+
+function api() {
+  const mc = v => { if (!G.VERSIONS.includes(v)) throw new Error('Нет такой версии'); return v; };
+  on('state', () => ({ ...G.state(), app: app.getVersion() }));
+  on('set', (k, v) => G.set(String(k), v));
+  on('news', async () => { const { list, stale } = await G.releases(); return { stale, list: list.slice(0, 8).map(({ version, beta, at, text }) => ({ version, beta, at, text })) }; });
+  on('prepare', v => work((s, g) => G.prepare(mc(v), s, g)));
+  on('play', v => work(async (s, g) => { const r = await G.play(mc(v), s, g); if (G.settings().hide) setTimeout(() => win?.minimize(), 2500); return r; }));
+  on('repair', v => work((s, g) => G.repair(mc(v), s, g)));
+  on('stop', () => { job?.abort(Object.assign(new Error('Остановлено'), { code: 'stop' })); });
+  on('rollback', v => { if (job) throw new Error('Подожди, идёт установка'); return G.rollback(mc(v)); });
+  on('mods', v => G.mods(mc(v)));
+  on('toggle', (v, f) => G.toggle(mc(v), String(f)));
+  on('remove', async (v, f) => { const p = G.safe(mc(v), String(f)); await shell.trashItem(p); return G.mods(v); });
+  on('add', async v => { mc(v); const r = await dialog.showOpenDialog(win, { title: 'Добавить моды', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Моды Fabric', extensions: ['jar'] }] }); return r.canceled ? { mods: G.mods(v), bad: [] } : G.add(v, r.filePaths); });
+  on('folder', async (v, w) => { const d = w === 'mods' ? path.join(G.home(mc(v)), 'mods') : G.home(mc(v)); fs.mkdirSync(d, { recursive: true }); const e = await shell.openPath(d); if (e) throw new Error(e); });
+  on('link', n => { if (Object.hasOwn(LINKS, n)) return shell.openExternal(LINKS[n]); });
+  on('log', () => shell.showItemInFolder(path.join(app.getPath('userData'), 'launcher.log')));
+  on('update', () => { require('electron-updater').autoUpdater.quitAndInstall(true, true); });
+}
+
+/** Сам лаунчер обновляется тихо: скачал — предложил перезапуск. */
+function selfUpdate() {
+  if (!app.isPackaged) return;
+  const { autoUpdater: u } = require('electron-updater');
+  u.logger = null; u.allowPrerelease = true;
+  u.on('update-downloaded', i => tell('fresh', i.version));
+  u.on('error', e => log('обновление лаунчера: ' + e.message));
+  const go = () => u.checkForUpdates().catch(() => { });
+  go(); setInterval(go, 4 * 3600e3);
+}
+
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
+app.on('window-all-closed', () => app.quit());
+app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((w, p, cb) => cb(false));
+  core(); api();
+  win = new BrowserWindow({ width: 1060, height: 680, minWidth: 860, minHeight: 580, show: false, title: 'LeoLauncher', backgroundColor: '#141923', icon: path.join(__dirname, 'ui', 'icon128.png'),
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#0f131b', symbolColor: '#a3afc3', height: 40 },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', e => e.preventDefault());
+  win.once('ready-to-show', () => win.show());
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  selfUpdate();
+});

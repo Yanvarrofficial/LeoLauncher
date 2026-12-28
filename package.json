@@ -1,0 +1,26 @@
+{
+  "name": "leolauncher",
+  "productName": "LeoLauncher",
+  "version": "0.1.0",
+  "description": "Лаунчер для LeoVisuals: ставит Fabric и мод, обновляет их и открывает Minecraft",
+  "author": "Yanvarr",
+  "license": "UNLICENSED",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/core.test.js",
+    "dist": "electron-builder --win nsis"
+  },
+  "dependencies": { "electron-updater": "6.8.11" },
+  "devDependencies": { "electron": "45.8.2", "electron-builder": "26.18.0" },
+  "build": {
+    "appId": "io.github.yanvarrofficial.leolauncher",
+    "productName": "LeoLauncher",
+    "files": ["main.js", "preload.js", "core/**", "ui/**"],
+    "electronLanguages": ["ru", "en-US"],
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico", "artifactName": "LeoLauncher-Setup-${version}.${ext}" },
+    "nsis": { "oneClick": true, "perMachine": false, "shortcutName": "LeoLauncher", "deleteAppDataOnUninstall": false },
+    "publish": [{ "provider": "github", "owner": "Yanvarrofficial", "repo": "LeoLauncher", "releaseType": "prerelease" }]
+  }
+}
