@@ -15,7 +15,7 @@ function core() {
   const dir = app.getPath('userData'), minecraft = process.env.LEO_MINECRAFT || path.join(app.getPath('appData'), '.minecraft');
   const net = require('./core/net')((u, o) => web.fetch(u, o), { agent: `Yanvarrofficial/LeoLauncher/${app.getVersion()}` });
   const icon = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'ui', 'icon128.png')).toString('base64');
-  G = require('./core/game')({ net, dir, minecraft, icon, sys: require('./core/windows') });
+  G = require('./core/game')({ net, dir, minecraft, icon, sys: require('./core/windows')({ shell, log }) });
 }
 
 /** Все ответы окну одного вида: { ok } или { error, code }. */
