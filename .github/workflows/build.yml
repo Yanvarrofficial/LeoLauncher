@@ -13,14 +13,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Распаковать LeoLauncher.zip
-        shell: bash
+        shell: pwsh
         run: |
-          if [ -f LeoLauncher.zip ]; then
-            unzip -q LeoLauncher.zip -d "$RUNNER_TEMP/src"
-            rm -rf core ui test build
-            cp -r "$RUNNER_TEMP/src/LeoLauncher/." .
-          fi
-          ls core ui test
+          if (Test-Path LeoLauncher.zip) {
+            Expand-Archive LeoLauncher.zip -DestinationPath "$env:RUNNER_TEMP/src" -Force
+            Remove-Item core, ui, test, build -Recurse -Force -ErrorAction SilentlyContinue
+            Copy-Item "$env:RUNNER_TEMP/src/LeoLauncher/*" . -Recurse -Force
+          }
+          Get-ChildItem core, ui, test -Name
       - uses: actions/setup-node@v4
         with:
           node-version: 22
