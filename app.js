@@ -14,10 +14,12 @@ function msg(text, bad, label, act) {
   const m = $('#msg'); m.className = text ? 'box' + (bad ? ' bad' : '') : ''; m.replaceChildren(text || '');
   if (label) m.append(el('button', { onclick: act }, label));
 }
+function look() { document.body.classList.toggle('pixel', S.settings.font === 'pixel'); sound.on = S.settings.sound; }
 async function refresh() { S = await ask('state'); draw(); }
 
 function draw() {
-  const v = cur(), s = S.settings;
+  const v = cur(), s = S.settings; look();
+  for (const b of $$('[data-font]')) b.setAttribute('aria-checked', String(b.dataset.font === s.font));
   $('#ver').textContent = `бета ${S.app}`;
   $('#versions').replaceChildren(...S.versions.map(x => el('button', { role: 'radio', 'aria-checked': String(x.mc === v.mc), tabindex: x.mc === v.mc ? 0 : -1, 'data-mc': x.mc, onclick: guard(() => choose(x.mc)) }, x.mc, el('small', {}, x.mod ? x.mod : ''))));
   $('#big').textContent = v.mc;
@@ -44,12 +46,13 @@ $('#versions').addEventListener('keydown', guard(async e => {
 async function work(name, done) {
   if (busy) return;
   busy = true; msg(''); step({ text: 'Проверяю…', part: 0 }); draw(); scene.speed(4);
-  try { const r = await ask(name, S.settings.mc); busy = false; await refresh(); done(r || {}); const l = $('#leo'); l.classList.remove('hop'); void l.offsetWidth; l.classList.add('hop'); }
+  try { const r = await ask(name, S.settings.mc); busy = false; await refresh(); done(r || {}); sound.play('done'); const l = $('#leo'); l.classList.remove('hop'); void l.offsetWidth; l.classList.add('hop'); }
   catch (e) { busy = false; await refresh(); trouble(e, name, done); }
   finally { scene.speed(1); }
 }
 function step({ text, part }) { $('#step').textContent = part === 1 && busy && text === 'Готово' ? 'Открываю лаунчер Minecraft…' : text; $('#fill').style.transform = `scaleX(${part})`; $('#track').setAttribute('aria-valuenow', Math.round(part * 100)); }
 function trouble(e, name, done) {
+  if (e.code !== 'stop') sound.play('no');
   if (e.code === 'stop') return msg('Остановлено. Скачанное сохранилось, продолжу с этого места');
   if (e.code === 'open') return msg('Закрой лаунчер Minecraft: пока он открыт, он не увидит сборку. Проверь и значок возле часов.', false, 'Закрыл, продолжить', () => work(name, done));
   if (e.code === 'official') return msg(e.message + '. Установи его, открой один раз и войди в аккаунт.', true, 'Скачать официальный лаунчер', () => leo.link('minecraft'));
@@ -63,7 +66,7 @@ leo.on('step', step);
 leo.on('fresh', v => { const b = $('#fresh'); b.textContent = `Обновить лаунчер до ${v}`; b.hidden = false; b.onclick = () => leo.update(); });
 
 // ---------- вкладки ----------
-for (const b of $$('#tabs button')) b.onclick = guard(async () => { tab = b.dataset.tab; draw(); if (tab === 'mods') await mods(); if (tab === 'news') await news(); });
+for (const b of $$('#tabs button')) b.onclick = guard(async () => { tab = b.dataset.tab; draw(); if (tab === 'mods') await mods(); if (tab === 'news') await news(); if (tab === 'friends') await friends.show(); });
 
 async function mods(list) {
   list ??= await ask('mods', S.settings.mc); const mc = S.settings.mc;
@@ -97,8 +100,9 @@ async function news() {
 const put = guard(async (k, v) => { S.settings = await ask('set', k, v); draw(); });
 $('#ram').oninput = e => { $('#ramv').textContent = e.target.value + ' ГБ'; }; $('#ram').onchange = e => put('ram', +e.target.value);
 for (const c of $$('[data-set]')) c.onchange = () => put(c.dataset.set, c.checked);
+for (const b of $$('[data-font]')) b.onclick = () => put('font', b.dataset.font);
 $('#beta').onchange = e => put('channel', e.target.checked ? 'beta' : 'release');
 $('#back').onclick = guard(async () => { const r = await ask('rollback', S.settings.mc); await refresh(); toast(`Вернул LeoVisuals ${r.to}`); });
 $('#fix').onclick = () => { tab = 'home'; work('repair', () => msg('Сборка проверена и починена')); };
 $('#folder').onclick = guard(() => ask('folder', S.settings.mc, 'home')); $('#log').onclick = guard(() => ask('log')); $('#issue').onclick = () => leo.link('issues');
-refresh().catch(e => msg(e.message, true));
+refresh().then(() => friends.start()).catch(e => msg(e.message, true));

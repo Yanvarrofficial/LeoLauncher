@@ -1,7 +1,7 @@
 {
   "name": "leolauncher",
   "productName": "LeoLauncher",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Лаунчер для LeoVisuals: ставит Fabric и мод, обновляет их и открывает Minecraft",
   "author": "Yanvarr",
   "license": "UNLICENSED",
@@ -9,7 +9,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/core.test.js test/windows.test.js",
+    "test": "node --test test/core.test.js test/windows.test.js test/leo.test.js",
     "dist": "electron-builder --win nsis"
   },
   "dependencies": { "electron-updater": "6.8.11" },

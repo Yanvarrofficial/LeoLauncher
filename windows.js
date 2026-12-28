@@ -14,6 +14,9 @@ module.exports = function windows({ shell, log = () => { }, platform = process.p
     return /^"(MinecraftLauncher|Minecraft)\.exe"/im.test(await run('tasklist.exe', ['/FO', 'CSV', '/NH']));
   }
 
+  /** Идёт ли сейчас игра на Java. */
+  async function game() { return platform === 'win32' && /^"javaw?\.exe"/im.test(await run('tasklist.exe', ['/FO', 'CSV', '/NH'])); }
+
   /** Ярлыки из «Пуска»: они знают, куда поставлен лаунчер. */
   function links() {
     const out = [], look = (d, n) => { let l; try { l = fs.readdirSync(d, { withFileTypes: true }); } catch { return; } for (const e of l) { const f = path.join(d, e.name); if (e.isDirectory() && n) look(f, n - 1); else if (/^Minecraft Launcher.*\.lnk$/i.test(e.name)) out.push(f); } };
@@ -45,5 +48,5 @@ module.exports = function windows({ shell, log = () => { }, platform = process.p
     throw Object.assign(new Error('Сборка готова и уже выбрана. Сам лаунчер Minecraft открыть не получилось: открой его через «Пуск» и нажми «Играть»'), { code: 'manual' });
   }
   async function came() { for (let t = 0; t < wait; t += 600) { await sleep(Math.min(600, wait)); if (await running()) return true; } return false; }
-  return { running, open };
+  return { running, open, game };
 };

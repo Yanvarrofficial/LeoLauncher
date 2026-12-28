@@ -1,12 +1,12 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, net: web, shell, dialog, session } = require('electron');
+const { app, BrowserWindow, ipcMain, net: web, shell, dialog, session, safeStorage, powerMonitor } = require('electron');
 const path = require('path'), fs = require('fs');
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.setName('LeoLauncher');
 if (process.env.LEO_DATA) app.setPath('userData', process.env.LEO_DATA);
 
-let win, G, job = null;
+let win, G, L, sys, job = null; const born = Date.now();
 const LINKS = { minecraft: 'https://www.minecraft.net/ru-ru/download', site: 'https://yanvarrofficial.github.io/LeoVisuals/', github: 'https://github.com/Yanvarrofficial/LeoLauncher', issues: 'https://github.com/Yanvarrofficial/LeoLauncher/issues' };
 const log = s => { try { const f = path.join(app.getPath('userData'), 'launcher.log'); if (fs.existsSync(f) && fs.statSync(f).size > 1 << 20) fs.rmSync(f); fs.appendFileSync(f, new Date().toISOString() + ' ' + s + '\n'); } catch { /* журнал не важнее запуска */ } };
 const tell = (n, d) => { if (win && !win.isDestroyed()) win.webContents.send(n, d); };
@@ -15,7 +15,10 @@ function core() {
   const dir = app.getPath('userData'), minecraft = process.env.LEO_MINECRAFT || path.join(app.getPath('appData'), '.minecraft');
   const net = require('./core/net')((u, o) => web.fetch(u, o), { agent: `Yanvarrofficial/LeoLauncher/${app.getVersion()}` });
   const icon = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'ui', 'icon128.png')).toString('base64');
-  G = require('./core/game')({ net, dir, minecraft, icon, sys: require('./core/windows')({ shell, log }) });
+  G = require('./core/game')({ net, dir, minecraft, icon, sys: sys = require('./core/windows')({ shell, log }) });
+  // вход хранится зашифрованным: прочитать его может только эта учётная запись Windows
+  L = require('./core/leo')({ fetch: (u, o) => web.fetch(u, o), file: path.join(dir, 'leopulse.dat'), visible: () => G.settings().show,
+    seal: s => { if (!safeStorage.isEncryptionAvailable()) throw new Error('Windows не даёт сохранить вход'); return safeStorage.encryptString(s); }, unseal: b => safeStorage.decryptString(b) });
 }
 
 /** Все ответы окну одного вида: { ok } или { error, code }. */
@@ -37,7 +40,7 @@ async function work(f) {
 function api() {
   const mc = v => { if (!G.VERSIONS.includes(v)) throw new Error('Нет такой версии'); return v; };
   on('state', () => ({ ...G.state(), app: app.getVersion() }));
-  on('set', (k, v) => G.set(String(k), v));
+  on('set', (k, v) => { const s = G.set(String(k), v); if (k === 'show') beat(); return s; });
   on('news', async () => { const { list, stale } = await G.releases(); return { stale, list: list.slice(0, 8).map(({ version, beta, at, text }) => ({ version, beta, at, text })) }; });
   on('prepare', v => work((s, g) => G.prepare(mc(v), s, g)));
   on('play', v => work(async (s, g) => { const r = await G.play(mc(v), s, g); if (G.settings().hide) setTimeout(() => win?.minimize(), 2500); return r; }));
@@ -51,7 +54,27 @@ function api() {
   on('folder', async (v, w) => { const d = w === 'mods' ? path.join(G.home(mc(v)), 'mods') : G.home(mc(v)); fs.mkdirSync(d, { recursive: true }); const e = await shell.openPath(d); if (e) throw new Error(e); });
   on('link', n => { if (Object.hasOwn(LINKS, n)) return shell.openExternal(LINKS[n]); });
   on('log', () => shell.showItemInFolder(path.join(app.getPath('userData'), 'launcher.log')));
+  on('account', () => L.me());
+  on('login', async (a, b) => { const m = await L.login(a, b); beat(); return m; });
+  on('reset', m => L.reset(m));
+  on('logout', () => L.logout());
+  on('friends', f => L.friends(!!f));
+  on('suggest', () => L.suggest());
+  for (const n of ['ask', 'accept', 'block']) on(n, p => L[n](String(p)));
+  on('unfriend', p => L.remove(String(p)));
   on('update', () => { require('electron-updater').autoUpdater.quitAndInstall(true, true); });
+}
+
+/** Раз в минуту смотрим, идёт ли игра. В базу это уходит, только если что-то изменилось. */
+let beating = false;
+async function beat() {
+  if (beating || !L.me()) return; beating = true;
+  try { const p = await sys.game() ? G.playing(born) : null; await L.beat(p ? { st: 'play', mc: p.mc, v: p.v } : { st: 'on' }); } finally { beating = false; }
+}
+function presence() {
+  setTimeout(beat, 1500); setInterval(beat, 60e3); powerMonitor.on('resume', () => setTimeout(beat, 5000));
+  let bye = false;
+  app.on('before-quit', e => { if (bye || !L.me()) return; e.preventDefault(); bye = true; Promise.race([L.bye(), new Promise(r => setTimeout(r, 1500))]).finally(() => app.quit()); });
 }
 
 /** Сам лаунчер обновляется тихо: скачал — предложил перезапуск. */
@@ -77,5 +100,5 @@ app.whenReady().then(() => {
   win.webContents.on('will-navigate', e => e.preventDefault());
   win.once('ready-to-show', () => win.show());
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
-  selfUpdate();
+  selfUpdate(); presence();
 });
