@@ -2,14 +2,15 @@
 const { app, BrowserWindow, ipcMain, net: web, shell, dialog, session, safeStorage, powerMonitor } = require('electron');
 const path = require('path'), fs = require('fs');
 
-if (!app.requestSingleInstanceLock()) app.quit();
 app.setName('LeoLauncher');
 if (process.env.LEO_DATA) app.setPath('userData', process.env.LEO_DATA);
+// второй запуск только показывает уже открытое окно
+if (!app.requestSingleInstanceLock()) app.exit(0);
 
-let win, G, L, sys, job = null; const born = Date.now();
+let win, G, L, sys, job = null; const born = Date.now(); let leaving = false;
 const LINKS = { minecraft: 'https://www.minecraft.net/ru-ru/download', site: 'https://yanvarrofficial.github.io/LeoVisuals/', github: 'https://github.com/Yanvarrofficial/LeoLauncher', issues: 'https://github.com/Yanvarrofficial/LeoLauncher/issues' };
 const log = s => { try { const f = path.join(app.getPath('userData'), 'launcher.log'); if (fs.existsSync(f) && fs.statSync(f).size > 1 << 20) fs.rmSync(f); fs.appendFileSync(f, new Date().toISOString() + ' ' + s + '\n'); } catch { /* журнал не важнее запуска */ } };
-const tell = (n, d) => { if (win && !win.isDestroyed()) win.webContents.send(n, d); };
+const tell = (n, d) => { if (alive()) win.webContents.send(n, d); };
 
 function core() {
   const dir = app.getPath('userData'), minecraft = process.env.LEO_MINECRAFT || path.join(app.getPath('appData'), '.minecraft');
@@ -62,7 +63,7 @@ function api() {
   on('suggest', () => L.suggest());
   for (const n of ['ask', 'accept', 'block']) on(n, p => L[n](String(p)));
   on('unfriend', p => L.remove(String(p)));
-  on('update', () => { require('electron-updater').autoUpdater.quitAndInstall(true, true); });
+  on('update', () => { leaving = true; require('electron-updater').autoUpdater.quitAndInstall(true, true); });
 }
 
 /** Раз в минуту смотрим, идёт ли игра. В базу это уходит, только если что-то изменилось. */
@@ -74,7 +75,7 @@ async function beat() {
 function presence() {
   setTimeout(beat, 1500); setInterval(beat, 60e3); powerMonitor.on('resume', () => setTimeout(beat, 5000));
   let bye = false;
-  app.on('before-quit', e => { if (bye || !L.me()) return; e.preventDefault(); bye = true; Promise.race([L.bye(), new Promise(r => setTimeout(r, 1500))]).finally(() => app.quit()); });
+  app.on('before-quit', e => { setTimeout(() => app.exit(0), 5000); if (bye || leaving || !L.me()) return; e.preventDefault(); bye = true; Promise.race([L.bye(), new Promise(r => setTimeout(r, 1500))]).finally(() => app.quit()); });
 }
 
 /** Сам лаунчер обновляется тихо: скачал — предложил перезапуск. */
@@ -88,17 +89,57 @@ function selfUpdate() {
   go(); setInterval(go, 4 * 3600e3);
 }
 
-app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.on('window-all-closed', () => app.quit());
-app.whenReady().then(() => {
-  session.defaultSession.setPermissionRequestHandler((w, p, cb) => cb(false));
-  core(); api();
+// ---------- запуск ----------
+const SMOKE = process.env.LEO_SMOKE, plainFile = () => path.join(app.getPath('userData'), 'no-gpu');
+// видеокарта однажды подвела — рисуем без неё
+if (process.argv.includes('--safe') || fs.existsSync(plainFile())) app.disableHardwareAcceleration();
+
+/** Не запустились — говорим об этом, а не висим в диспетчере задач без окна. */
+function dead(e) {
+  const t = e?.stack || String(e); log('не запустился: ' + t);
+  if (SMOKE) { fs.writeFileSync(SMOKE, JSON.stringify({ error: t })); app.exit(1); return; }
+  dialog.showErrorBox('LeoLauncher не запустился', `${e?.message || e}\n\nПодробности в файле ${path.join(app.getPath('userData'), 'launcher.log')}`);
+  app.exit(1);
+}
+process.on('uncaughtException', e => { if (win && !win.isDestroyed() && win.isVisible()) log('ошибка: ' + (e?.stack || e)); else dead(e); });
+process.on('unhandledRejection', e => log('ошибка: ' + (e?.stack || e)));
+
+const alive = () => win && !win.isDestroyed();
+function show(why) { if (alive() && !win.isVisible()) { log('окно: ' + why); win.show(); } }
+function open() {
+  if (alive()) { if (win.isMinimized()) win.restore(); show('повторный запуск'); win.focus(); return; }
   win = new BrowserWindow({ width: 1060, height: 680, minWidth: 860, minHeight: 580, show: false, title: 'LeoLauncher', backgroundColor: '#141923', icon: path.join(__dirname, 'ui', 'icon128.png'),
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#0f131b', symbolColor: '#a3afc3', height: 40 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', e => e.preventDefault());
-  win.once('ready-to-show', () => win.show());
-  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
-  selfUpdate(); presence();
+  const c = win.webContents;
+  c.setWindowOpenHandler(() => ({ action: 'deny' }));
+  c.on('will-navigate', e => e.preventDefault());
+  c.on('did-fail-load', (e, code, text) => log(`страница не загрузилась: ${code} ${text}`));
+  c.on('render-process-gone', (e, d) => { log('страница упала: ' + JSON.stringify(d)); if (d.reason !== 'clean-exit' && alive()) setTimeout(() => alive() && c.reload(), 1000); });
+  win.once('ready-to-show', () => show('готово'));
+  // первый кадр может и не прийти, окно всё равно должно появиться
+  setTimeout(() => show('не дождались первого кадра'), 4000);
+  win.loadFile(path.join(__dirname, 'ui', 'index.html')).catch(e => log('страница: ' + e.message));
+}
+app.on('child-process-gone', (e, d) => {
+  log('процесс упал: ' + JSON.stringify(d));
+  if (d.type === 'GPU' && !['clean-exit', 'killed'].includes(d.reason) && !fs.existsSync(plainFile())) { try { fs.writeFileSync(plainFile(), ''); } catch { return; } app.relaunch(); app.exit(0); }
 });
+app.on('second-instance', () => { try { open(); } catch (e) { dead(e); } });
+app.on('window-all-closed', () => app.quit());
+
+/** Проверка при сборке: то же приложение на настоящей Windows, но с пустыми папками. */
+async function smoke() {
+  await new Promise(r => setTimeout(r, 6000));
+  const page = await win.webContents.executeJavaScript(`(async()=>{document.querySelector('[data-tab=friends]').click();await new Promise(r=>setTimeout(r,800));return{versions:document.querySelectorAll('#versions button').length,big:document.querySelector('#big').textContent,login:!document.querySelector('#login').hidden}})()`);
+  const { safeStorage: k } = require('electron'), res = { visible: win.isVisible(), ...page, crypt: k.isEncryptionAvailable() && k.decryptString(k.encryptString('лео')) === 'лео', running: await sys.running(), game: await sys.game() };
+  fs.writeFileSync(SMOKE, JSON.stringify(res)); app.exit(0);
+}
+
+app.whenReady().then(async () => {
+  log(`запуск ${app.getVersion()}, ${process.platform} ${require('os').release()}`);
+  session.defaultSession.setPermissionRequestHandler((w, p, cb) => cb(false));
+  core(); api(); open();
+  if (SMOKE) return smoke();
+  presence(); try { selfUpdate(); } catch (e) { log('обновление лаунчера: ' + e.message); }
+}).catch(dead);

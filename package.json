@@ -1,7 +1,7 @@
 {
   "name": "leolauncher",
   "productName": "LeoLauncher",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Лаунчер для LeoVisuals: ставит Fabric и мод, обновляет их и открывает Minecraft",
   "author": "Yanvarr",
   "license": "UNLICENSED",
@@ -18,6 +18,7 @@
     "appId": "io.github.yanvarrofficial.leolauncher",
     "productName": "LeoLauncher",
     "files": ["main.js", "preload.js", "core/**", "ui/**"],
+    "afterPack": "./test/smoke.js",
     "electronLanguages": ["ru", "en-US"],
     "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico", "artifactName": "LeoLauncher-Setup-${version}.${ext}" },
     "nsis": { "oneClick": true, "perMachine": false, "shortcutName": "LeoLauncher", "deleteAppDataOnUninstall": false },
